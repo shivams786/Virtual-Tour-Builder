@@ -1,160 +1,187 @@
-
-import React, { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import Layout from '@/components/Layout';
-import TourMap from '@/components/TourMap';
-import StreetView from '@/components/StreetView';
-import PointDetails from '@/components/PointDetails';
-import TourNavigation from '@/components/TourNavigation';
-import { fetchTourById, Tour, Point, searchTours } from '@/services/tourService';
-import { useToast } from '@/hooks/use-toast';
-import { Button } from '@/components/ui/button';
-import { ArrowLeft } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, ExternalLink, Info, MapPin } from "lucide-react";
+import Layout from "@/components/Layout";
+import TourMap from "@/components/TourMap";
+import { PanoramaViewer } from "@/components/viewer/PanoramaViewer";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useToast } from "@/hooks/use-toast";
+import { Hotspot, Scene, Tour, fetchTourById, searchTours } from "@/services/tourService";
 
 const TourDetail = () => {
   const { id } = useParams<{ id: string }>();
   const [tour, setTour] = useState<Tour | null>(null);
+  const [selectedScene, setSelectedScene] = useState<Scene | null>(null);
+  const [selectedInfo, setSelectedInfo] = useState<Hotspot | null>(null);
   const [loading, setLoading] = useState(true);
-  const [selectedPoint, setSelectedPoint] = useState<Point | null>(null);
-  const [currentPointIndex, setCurrentPointIndex] = useState(0);
   const { toast } = useToast();
   const navigate = useNavigate();
 
-  useEffect(() => {
-    const loadTour = async () => {
-      if (!id) return;
-      
-      try {
-        setLoading(true);
-        const tourData = await fetchTourById(id);
-        
-        if (!tourData) {
-          toast({
-            title: 'Tour not found',
-            description: 'The requested tour could not be found.',
-            variant: 'destructive',
-          });
-          navigate('/');
-          return;
-        }
-        
-        setTour(tourData);
-        
-        // Select the first point by default
-        if (tourData.points.length > 0) {
-          setSelectedPoint(tourData.points[0]);
-          setCurrentPointIndex(0);
-        }
-      } catch (error) {
-        console.error('Failed to load tour:', error);
-        toast({
-          title: 'Error',
-          description: 'Failed to load tour details. Please try again later.',
-          variant: 'destructive',
-        });
-      } finally {
-        setLoading(false);
-      }
-    };
-    
-    loadTour();
-  }, [id, toast, navigate]);
-
-  const handlePointSelect = (point: Point) => {
-    setSelectedPoint(point);
-    const index = tour?.points.findIndex(p => p.id === point.id) ?? 0;
-    setCurrentPointIndex(index >= 0 ? index : 0);
-  };
-
-  const handleNavigate = (index: number) => {
-    if (!tour) return;
-    if (index >= 0 && index < tour.points.length) {
-      setSelectedPoint(tour.points[index]);
-      setCurrentPointIndex(index);
+  const loadTour = useCallback(async () => {
+    if (!id) {
+      return;
     }
-  };
+    setLoading(true);
+    try {
+      const data = await fetchTourById(id);
+      setTour(data);
+      setSelectedScene(data.scenes[0] || null);
+    } catch (error) {
+      toast({
+        title: "Tour not found",
+        description: error instanceof Error ? error.message : "This tour is private or unavailable.",
+        variant: "destructive",
+      });
+      navigate("/explore");
+    } finally {
+      setLoading(false);
+    }
+  }, [id, navigate, toast]);
+
+  useEffect(() => {
+    void loadTour();
+  }, [loadTour]);
+
+  const mapsHref = useMemo(() => {
+    if (!tour?.location_lat || !tour.location_lng) {
+      return "";
+    }
+    return `https://www.google.com/maps/search/?api=1&query=${tour.location_lat},${tour.location_lng}`;
+  }, [tour?.location_lat, tour?.location_lng]);
 
   const handleSearch = async (query: string) => {
-    if (!query.trim()) return;
-    
-    try {
-      const results = await searchTours(query);
-      
-      if (results.length === 0) {
-        toast({
-          title: 'No results found',
-          description: `No tours found matching "${query}"`,
-        });
-      } else {
-        toast({
-          title: 'Search results',
-          description: `Found ${results.length} tour${results.length !== 1 ? 's' : ''}`,
-        });
-        navigate('/');
-      }
-    } catch (error) {
-      console.error('Search failed:', error);
-      toast({
-        title: 'Search failed',
-        description: 'An error occurred while searching. Please try again.',
-        variant: 'destructive',
-      });
+    if (!query.trim()) {
+      return;
+    }
+    const results = await searchTours(query);
+    if (results[0]) {
+      navigate(`/tour/${results[0].id}`);
+    } else {
+      toast({ title: "No tour found", description: `No published tours matched "${query}".` });
     }
   };
 
   if (loading) {
     return (
-      <Layout onSearch={handleSearch}>
-        <div className="flex justify-center items-center h-[600px]">
-          <div className="animate-pulse space-y-4 w-full">
-            <div className="h-8 bg-slate-200 rounded w-1/4 mx-auto"></div>
-            <div className="h-80 bg-slate-200 rounded"></div>
-            <div className="h-40 bg-slate-200 rounded"></div>
-          </div>
-        </div>
+      <Layout>
+        <Skeleton className="mb-4 h-10 w-48" />
+        <Skeleton className="h-[520px] rounded-md" />
       </Layout>
     );
   }
 
-  if (!tour) return null;
+  if (!tour) {
+    return null;
+  }
 
   return (
-    <Layout onSearch={handleSearch}>
-      <div className="mb-4 flex justify-between items-center">
-        <Button variant="outline" className="flex items-center" onClick={() => navigate('/')}>
-          <ArrowLeft className="mr-2 h-4 w-4" />
-          Back to All Tours
+    <Layout onSearch={(query) => void handleSearch(query)}>
+      <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <Button variant="outline" asChild>
+          <Link to="/explore">
+            <ArrowLeft className="mr-2 h-4 w-4" />
+            Explore
+          </Link>
         </Button>
-        <h1 className="text-2xl font-bold text-tour-primary">{tour.name}</h1>
-        <div className="w-24"></div> {/* Spacer to center the title */}
+        <div className="text-left md:text-center">
+          <h1 className="text-2xl font-bold">{tour.title}</h1>
+          <div className="mt-1 flex flex-wrap gap-2 md:justify-center">
+            <Badge variant="outline">{tour.category || "Tour"}</Badge>
+            {tour.formatted_address && <Badge variant="secondary">{tour.formatted_address}</Badge>}
+          </div>
+        </div>
+        {tour.can_edit ? (
+          <Button asChild>
+            <Link to={`/dashboard/tours/${tour.id}/edit`}>Edit tour</Link>
+          </Button>
+        ) : <span className="hidden w-24 md:block" />}
       </div>
-      
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+
+      <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
         <div className="space-y-4">
-          <div className="h-[400px]">
-            <TourMap
-              selectedTour={tour}
-              selectedPoint={selectedPoint}
-              onPointSelect={handlePointSelect}
-            />
+          <PanoramaViewer
+            scene={selectedScene}
+            scenes={tour.scenes}
+            onNavigate={(sceneId) => {
+              const next = tour.scenes.find((scene) => scene.id === sceneId);
+              if (next) {
+                setSelectedScene(next);
+                setSelectedInfo(null);
+              }
+            }}
+            onHotspotSelect={(hotspot) => {
+              if (hotspot.kind === "information") {
+                setSelectedInfo(hotspot);
+              }
+            }}
+            heightClassName="h-[560px]"
+          />
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {tour.scenes.map((scene, index) => (
+              <button
+                key={scene.id}
+                onClick={() => {
+                  setSelectedScene(scene);
+                  setSelectedInfo(null);
+                }}
+                className={`rounded-md border bg-white p-3 text-left text-sm transition hover:border-tour-primary ${selectedScene?.id === scene.id ? "border-tour-primary shadow-sm" : ""}`}
+              >
+                <span className="text-xs font-medium text-slate-500">Scene {index + 1}</span>
+                <p className="font-semibold text-slate-950">{scene.title}</p>
+                <p className="mt-1 line-clamp-2 text-slate-600">{scene.description || "360-degree panorama scene"}</p>
+              </button>
+            ))}
           </div>
-          
-          {tour.points.length > 0 && (
-            <TourNavigation
-              points={tour.points}
-              currentPointIndex={currentPointIndex}
-              onNavigate={handleNavigate}
-            />
+        </div>
+
+        <aside className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">{selectedScene?.title || "Tour scenes"}</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm text-slate-600">
+              <p>{selectedScene?.description || tour.description || "Select a scene to begin the walkthrough."}</p>
+              {selectedInfo && (
+                <div className="rounded-md border bg-slate-50 p-3">
+                  <div className="mb-1 flex items-center gap-2 font-medium text-slate-900">
+                    <Info className="h-4 w-4 text-tour-primary" />
+                    {selectedInfo.label}
+                  </div>
+                  <p>{selectedInfo.body || "No additional note was added for this hotspot."}</p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <div className="h-80">
+            <TourMap selectedTour={tour} selectedScene={selectedScene} onSceneSelect={setSelectedScene} />
+          </div>
+
+          {(tour.formatted_address || mapsHref) && (
+            <Card>
+              <CardContent className="space-y-3 p-4 text-sm text-slate-600">
+                {tour.formatted_address && (
+                  <p className="flex items-center gap-2">
+                    <MapPin className="h-4 w-4 text-tour-primary" />
+                    {tour.formatted_address}
+                  </p>
+                )}
+                {mapsHref && (
+                  <Button variant="outline" size="sm" asChild>
+                    <a href={mapsHref} target="_blank" rel="noreferrer">
+                      <ExternalLink className="mr-2 h-4 w-4" />
+                      Open in Google Maps
+                    </a>
+                  </Button>
+                )}
+              </CardContent>
+            </Card>
           )}
-        </div>
-        
-        <div className="space-y-4">
-          <div className="h-[400px]">
-            <StreetView point={selectedPoint} />
-          </div>
-          
-          <PointDetails point={selectedPoint} />
-        </div>
+        </aside>
       </div>
     </Layout>
   );

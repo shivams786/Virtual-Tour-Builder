@@ -1,5 +1,6 @@
 
 import type { Config } from "tailwindcss";
+import tailwindcssAnimate from "tailwindcss-animate";
 
 export default {
 	darkMode: ["class"],
@@ -67,13 +68,14 @@ export default {
 					ring: 'hsl(var(--sidebar-ring))'
 				},
         tour: {
-          primary: '#6366f1',    // Indigo-500 - More modern color
-          secondary: '#4f46e5',  // Indigo-600
-          tertiary: '#4338ca',   // Indigo-700
-          dark: '#1e293b',       // Slate-800
-          light: '#e0e7ff',      // Indigo-100
-          point: '#f43f5e',      // Rose-500
-          highlight: '#fef3c7',  // Amber-100
+          primary: '#0f766e',
+          secondary: '#2563eb',
+          tertiary: '#f97316',
+          accent: '#facc15',
+          dark: '#172554',
+          light: '#ccfbf1',
+          point: '#e11d48',
+          highlight: '#fff7ed',
         }
 			},
 			borderRadius: {
@@ -131,5 +133,5 @@ export default {
 			}
 		}
 	},
-	plugins: [require("tailwindcss-animate")],
+	plugins: [tailwindcssAnimate],
 } satisfies Config;

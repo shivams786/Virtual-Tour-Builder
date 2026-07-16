@@ -1,0 +1,8 @@
+node_modules
+dist
+.git
+backend/media
+backend/staticfiles
+backend/db.sqlite3
+*.pyc
+__pycache__

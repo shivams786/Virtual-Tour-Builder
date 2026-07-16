@@ -1,19 +1,71 @@
-
-import React from 'react';
+import { Navigate, Route, BrowserRouter as Router, Routes, useLocation } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
-import Index from "./pages/Index";
-import TourDetail from "./pages/TourDetail";
-import AdminPanel from "./pages/AdminPanel";
-import Auth from "./pages/Auth";
-import NotFound from "./pages/NotFound";
-import { GoogleMapsKeyProvider } from "./providers/GoogleMapsKeyProvider";
-import AuthProvider from "./contexts/AuthContext";
+import AuthProvider, { useAuth } from "@/contexts/AuthContext";
+import { GoogleMapsKeyProvider } from "@/providers/GoogleMapsKeyProvider";
+import Index from "@/pages/Index";
+import Explore from "@/pages/Explore";
+import TourDetail from "@/pages/TourDetail";
+import Auth from "@/pages/Auth";
+import NotFound from "@/pages/NotFound";
+import Dashboard from "@/pages/creator/Dashboard";
+import TourEditor from "@/pages/creator/TourEditor";
 
 const queryClient = new QueryClient();
+
+const ProtectedRoute = ({ children }: { children: JSX.Element }) => {
+  const { isAuthenticated, isLoading } = useAuth();
+  const location = useLocation();
+
+  if (isLoading) {
+    return <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-600">Checking your session...</div>;
+  }
+
+  if (!isAuthenticated) {
+    return <Navigate to="/auth" state={{ from: location.pathname }} replace />;
+  }
+
+  return children;
+};
+
+const AppRoutes = () => (
+  <Routes>
+    <Route path="/" element={<Index />} />
+    <Route path="/explore" element={<Explore />} />
+    <Route path="/tour/:id" element={<TourDetail />} />
+    <Route path="/auth" element={<Auth />} />
+    <Route path="/login" element={<Auth />} />
+    <Route path="/register" element={<Auth />} />
+    <Route path="/admin" element={<Navigate to="/dashboard" replace />} />
+    <Route
+      path="/dashboard"
+      element={
+        <ProtectedRoute>
+          <Dashboard />
+        </ProtectedRoute>
+      }
+    />
+    <Route
+      path="/dashboard/tours/new"
+      element={
+        <ProtectedRoute>
+          <TourEditor />
+        </ProtectedRoute>
+      }
+    />
+    <Route
+      path="/dashboard/tours/:id/edit"
+      element={
+        <ProtectedRoute>
+          <TourEditor />
+        </ProtectedRoute>
+      }
+    />
+    <Route path="*" element={<NotFound />} />
+  </Routes>
+);
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
@@ -22,16 +74,9 @@ const App = () => (
       <Sonner />
       <AuthProvider>
         <GoogleMapsKeyProvider>
-          <BrowserRouter>
-            <Routes>
-              <Route path="/" element={<Index />} />
-              <Route path="/tour/:id" element={<TourDetail />} />
-              <Route path="/admin" element={<AdminPanel />} />
-              <Route path="/auth" element={<Auth />} />
-              {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
-              <Route path="*" element={<NotFound />} />
-            </Routes>
-          </BrowserRouter>
+          <Router>
+            <AppRoutes />
+          </Router>
         </GoogleMapsKeyProvider>
       </AuthProvider>
     </TooltipProvider>
