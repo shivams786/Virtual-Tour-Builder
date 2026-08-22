@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "react-router-dom";
-import { LayoutDashboard, LogIn, LogOut } from "lucide-react";
+import { Building2, LayoutDashboard, LogIn, LogOut, ShieldCheck } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,6 +24,7 @@ const initials = (name: string, email: string) => {
 const UserMenu = () => {
   const { user, isAuthenticated, logout } = useAuth();
   const navigate = useNavigate();
+  const primaryOrganization = user?.organizations?.[0];
 
   if (!isAuthenticated || !user) {
     return (
@@ -48,6 +49,12 @@ const UserMenu = () => {
       <DropdownMenuContent align="end" className="w-60">
         <DropdownMenuLabel>{user.full_name || "Creator account"}</DropdownMenuLabel>
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{user.email}</DropdownMenuLabel>
+        {primaryOrganization && (
+          <DropdownMenuLabel className="flex items-center gap-2 text-xs font-normal text-muted-foreground">
+            <Building2 className="h-3.5 w-3.5" />
+            {primaryOrganization.name}
+          </DropdownMenuLabel>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
           <Link to="/dashboard" className="cursor-pointer">
@@ -55,6 +62,14 @@ const UserMenu = () => {
             Creator dashboard
           </Link>
         </DropdownMenuItem>
+        {user.role === "admin" && (
+          <DropdownMenuItem asChild>
+            <Link to="/admin" className="cursor-pointer">
+              <ShieldCheck className="mr-2 h-4 w-4" />
+              Operations console
+            </Link>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem className="cursor-pointer text-destructive focus:text-destructive" onClick={() => void logout()}>
           <LogOut className="mr-2 h-4 w-4" />

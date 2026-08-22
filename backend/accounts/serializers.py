@@ -3,13 +3,31 @@ from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 
 from .models import User
+from organizations.models import OrganizationMember
 
 
 class UserSerializer(serializers.ModelSerializer):
+    organizations = serializers.SerializerMethodField()
+
     class Meta:
         model = User
-        fields = ("id", "email", "full_name", "role")
+        fields = ("id", "email", "full_name", "role", "organizations")
         read_only_fields = fields
+
+    def get_organizations(self, obj):
+        memberships = OrganizationMember.objects.select_related("organization").filter(
+            user=obj,
+            status=OrganizationMember.Status.ACTIVE,
+        )
+        return [
+            {
+                "id": str(membership.organization_id),
+                "name": membership.organization.name,
+                "slug": membership.organization.slug,
+                "role": membership.role,
+            }
+            for membership in memberships
+        ]
 
 
 class RegisterSerializer(serializers.Serializer):
@@ -28,11 +46,15 @@ class RegisterSerializer(serializers.Serializer):
         return value
 
     def create(self, validated_data):
-        return User.objects.create_user(
+        user = User.objects.create_user(
             email=validated_data["email"],
             password=validated_data["password"],
             full_name=validated_data.get("full_name", ""),
         )
+        from organizations.services import ensure_personal_organization
+
+        ensure_personal_organization(user)
+        return user
 
 
 class LoginSerializer(serializers.Serializer):

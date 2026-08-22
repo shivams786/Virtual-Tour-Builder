@@ -11,9 +11,9 @@ class SceneInline(admin.TabularInline):
 
 @admin.register(Tour)
 class TourAdmin(admin.ModelAdmin):
-    list_display = ("title", "owner", "status", "visibility", "category", "updated_at")
+    list_display = ("title", "organization", "owner", "status", "visibility", "category", "updated_at")
     list_filter = ("status", "visibility", "category")
-    search_fields = ("title", "description", "formatted_address", "owner__email")
+    search_fields = ("title", "description", "formatted_address", "owner__email", "organization__name")
     prepopulated_fields = {"slug": ("title",)}
     inlines = [SceneInline]
 

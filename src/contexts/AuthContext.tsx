@@ -7,6 +7,12 @@ export interface User {
   email: string;
   full_name: string;
   role: "creator" | "admin";
+  organizations: Array<{
+    id: string;
+    name: string;
+    slug: string;
+    role: "owner" | "admin" | "editor" | "viewer";
+  }>;
 }
 
 interface AuthResponse {

@@ -35,6 +35,8 @@ export interface Scene {
 
 export interface Tour {
   id: string;
+  organization: string | null;
+  organization_name: string | null;
   owner_email: string;
   title: string;
   slug: string;

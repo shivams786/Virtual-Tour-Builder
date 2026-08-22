@@ -10,6 +10,9 @@ from PIL import Image, UnidentifiedImageError
 from rest_framework import serializers
 
 from .models import Hotspot, Scene, Tour
+from organizations.models import Organization, OrganizationMember
+from organizations.permissions import user_can_edit_tour
+from organizations.services import ensure_personal_organization
 
 
 def absolute_media_url(request, field) -> str | None:
@@ -137,12 +140,14 @@ class SceneSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         tour = attrs.get("tour") or getattr(self.instance, "tour", None)
         request = self.context.get("request")
-        if request and request.user.is_authenticated and tour and tour.owner_id != request.user.id:
+        if request and request.user.is_authenticated and tour and not user_can_edit_tour(request.user, tour):
             raise serializers.ValidationError({"tour": "You can only manage scenes for your own tours."})
         return attrs
 
 
 class TourSerializer(serializers.ModelSerializer):
+    organization = serializers.PrimaryKeyRelatedField(queryset=Organization.objects.none(), required=False, allow_null=True)
+    organization_name = serializers.CharField(source="organization.name", read_only=True)
     owner_email = serializers.EmailField(source="owner.email", read_only=True)
     scenes = SceneSerializer(many=True, read_only=True)
     cover_image_url = serializers.SerializerMethodField()
@@ -153,6 +158,8 @@ class TourSerializer(serializers.ModelSerializer):
         model = Tour
         fields = (
             "id",
+            "organization",
+            "organization_name",
             "owner_email",
             "title",
             "slug",
@@ -174,6 +181,7 @@ class TourSerializer(serializers.ModelSerializer):
         )
         read_only_fields = (
             "id",
+            "organization_name",
             "owner_email",
             "slug",
             "published_at",
@@ -185,12 +193,28 @@ class TourSerializer(serializers.ModelSerializer):
         )
         extra_kwargs = {"cover_image": {"write_only": True, "required": False, "allow_null": True}}
 
+    def get_fields(self):
+        fields = super().get_fields()
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if user and user.is_authenticated:
+            fields["organization"].queryset = Organization.objects.filter(
+                memberships__user=user,
+                memberships__status=OrganizationMember.Status.ACTIVE,
+                memberships__role__in=[
+                    OrganizationMember.Role.OWNER,
+                    OrganizationMember.Role.ADMIN,
+                    OrganizationMember.Role.EDITOR,
+                ],
+            ).distinct()
+        return fields
+
     def get_cover_image_url(self, obj):
         return absolute_media_url(self.context.get("request"), obj.cover_image)
 
     def get_can_edit(self, obj):
         request = self.context.get("request")
-        return bool(request and request.user.is_authenticated and obj.owner_id == request.user.id)
+        return bool(request and request.user.is_authenticated and user_can_edit_tour(request.user, obj))
 
     def validate_status(self, value):
         if self.instance and value == Tour.Status.PUBLISHED:
@@ -202,4 +226,6 @@ class TourSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         request = self.context["request"]
         validated_data.pop("owner", None)
+        if not validated_data.get("organization"):
+            validated_data["organization"] = ensure_personal_organization(request.user)
         return Tour.objects.create(owner=request.user, **validated_data)

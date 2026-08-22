@@ -8,6 +8,9 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from .models import Hotspot, Scene, Tour
 from .permissions import IsOwnerForUnsafeMethods
 from .serializers import HotspotSerializer, SceneSerializer, TourSerializer
+from operations.models import Notification
+from operations.services import record_event
+from organizations.permissions import user_can_edit_tour, visible_organization_ids_for
 
 
 class OwnerWriteMixin:
@@ -37,13 +40,15 @@ class TourViewSet(OwnerWriteMixin, viewsets.ModelViewSet):
         )
         user = self.request.user
         mine = self.request.query_params.get("mine") == "true"
+        visible_org_ids = visible_organization_ids_for(user) if user.is_authenticated else []
+        workspace_filter = Q(owner=user) | Q(organization_id__in=visible_org_ids) if user.is_authenticated else Q(pk__in=[])
 
         if mine:
             if not user.is_authenticated:
                 return qs.none()
-            qs = qs.filter(owner=user)
+            qs = qs.filter(workspace_filter)
         elif user.is_authenticated:
-            qs = qs.filter(Q(status=Tour.Status.PUBLISHED, visibility=Tour.Visibility.PUBLIC) | Q(owner=user)).distinct()
+            qs = qs.filter(Q(status=Tour.Status.PUBLISHED, visibility=Tour.Visibility.PUBLIC) | workspace_filter).distinct()
         else:
             qs = qs.filter(status=Tour.Status.PUBLISHED, visibility=Tour.Visibility.PUBLIC)
 
@@ -68,13 +73,59 @@ class TourViewSet(OwnerWriteMixin, viewsets.ModelViewSet):
         return qs.order_by("-updated_at")
 
     def perform_create(self, serializer):
-        serializer.save(owner=self.request.user)
+        tour = serializer.save(owner=self.request.user)
+        record_event(
+            action="tour.created",
+            actor=self.request.user,
+            target=tour,
+            organization=tour.organization,
+            tour=tour,
+            message=f"Created tour {tour.title}",
+            request=self.request,
+        )
+
+    def perform_update(self, serializer):
+        tour = serializer.save()
+        record_event(
+            action="tour.updated",
+            actor=self.request.user,
+            target=tour,
+            organization=tour.organization,
+            tour=tour,
+            message=f"Updated tour {tour.title}",
+            request=self.request,
+        )
+
+    def perform_destroy(self, instance):
+        record_event(
+            action="tour.deleted",
+            actor=self.request.user,
+            target=instance,
+            organization=instance.organization,
+            tour=instance,
+            message=f"Deleted tour {instance.title}",
+            request=self.request,
+        )
+        instance.delete()
 
     @decorators.action(detail=True, methods=["post"])
     def publish(self, request, id=None):
         tour = self.get_object()
         self.check_object_permissions(request, tour)
         tour.publish()
+        record_event(
+            action="tour.published",
+            actor=request.user,
+            target=tour,
+            organization=tour.organization,
+            tour=tour,
+            message=f"Published tour {tour.title}",
+            request=request,
+            notify_users=[tour.owner],
+            notification_title="Tour published",
+            notification_body=f"{tour.title} is now live.",
+            notification_kind=Notification.Kind.SUCCESS,
+        )
         serializer = self.get_serializer(tour)
         return response.Response(serializer.data)
 
@@ -83,6 +134,19 @@ class TourViewSet(OwnerWriteMixin, viewsets.ModelViewSet):
         tour = self.get_object()
         self.check_object_permissions(request, tour)
         tour.unpublish()
+        record_event(
+            action="tour.unpublished",
+            actor=request.user,
+            target=tour,
+            organization=tour.organization,
+            tour=tour,
+            message=f"Unpublished tour {tour.title}",
+            request=request,
+            notify_users=[tour.owner],
+            notification_title="Tour returned to draft",
+            notification_body=f"{tour.title} is no longer public.",
+            notification_kind=Notification.Kind.WARNING,
+        )
         serializer = self.get_serializer(tour)
         return response.Response(serializer.data)
 
@@ -99,6 +163,16 @@ class TourViewSet(OwnerWriteMixin, viewsets.ModelViewSet):
             )
         for index, scene_id in enumerate(ordered_ids):
             Scene.objects.filter(id=scene_id, tour=tour).update(order=index)
+        record_event(
+            action="tour.scenes_reordered",
+            actor=request.user,
+            target=tour,
+            organization=tour.organization,
+            tour=tour,
+            message=f"Reordered scenes for {tour.title}",
+            metadata={"scene_ids": ordered_ids},
+            request=request,
+        )
         serializer = self.get_serializer(tour)
         return response.Response(serializer.data)
 
@@ -116,8 +190,10 @@ class SceneViewSet(OwnerWriteMixin, viewsets.ModelViewSet):
         qs = Scene.objects.select_related("tour", "tour__owner").prefetch_related("hotspots")
         user = self.request.user
         tour_id = self.request.query_params.get("tour")
+        visible_org_ids = visible_organization_ids_for(user) if user.is_authenticated else []
+        workspace_filter = Q(tour__owner=user) | Q(tour__organization_id__in=visible_org_ids) if user.is_authenticated else Q(pk__in=[])
         if user.is_authenticated:
-            qs = qs.filter(Q(tour__status=Tour.Status.PUBLISHED, tour__visibility=Tour.Visibility.PUBLIC) | Q(tour__owner=user)).distinct()
+            qs = qs.filter(Q(tour__status=Tour.Status.PUBLISHED, tour__visibility=Tour.Visibility.PUBLIC) | workspace_filter).distinct()
         else:
             qs = qs.filter(tour__status=Tour.Status.PUBLISHED, tour__visibility=Tour.Visibility.PUBLIC)
         if tour_id:
@@ -126,13 +202,22 @@ class SceneViewSet(OwnerWriteMixin, viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         tour = serializer.validated_data["tour"]
-        if tour.owner_id != self.request.user.id:
-            self.permission_denied(self.request, "You can only add scenes to your own tours.")
+        if not user_can_edit_tour(self.request.user, tour):
+            self.permission_denied(self.request, "You can only add scenes to tours you can edit.")
         if "order" not in serializer.validated_data:
             next_order = (tour.scenes.aggregate(max_order=Max("order"))["max_order"] or -1) + 1
-            serializer.save(order=next_order)
+            scene = serializer.save(order=next_order)
         else:
-            serializer.save()
+            scene = serializer.save()
+        record_event(
+            action="scene.created",
+            actor=self.request.user,
+            target=scene,
+            organization=tour.organization,
+            tour=tour,
+            message=f"Created scene {scene.title}",
+            request=self.request,
+        )
 
     def perform_update(self, serializer):
         old_file = self.get_object().panorama
@@ -140,9 +225,27 @@ class SceneViewSet(OwnerWriteMixin, viewsets.ModelViewSet):
         new_file = scene.panorama
         if old_file and old_file != new_file:
             old_file.delete(save=False)
+        record_event(
+            action="scene.updated",
+            actor=self.request.user,
+            target=scene,
+            organization=scene.tour.organization,
+            tour=scene.tour,
+            message=f"Updated scene {scene.title}",
+            request=self.request,
+        )
 
     def perform_destroy(self, instance):
         panorama = instance.panorama
+        record_event(
+            action="scene.deleted",
+            actor=self.request.user,
+            target=instance,
+            organization=instance.tour.organization,
+            tour=instance.tour,
+            message=f"Deleted scene {instance.title}",
+            request=self.request,
+        )
         instance.delete()
         if panorama:
             panorama.delete(save=False)
@@ -154,6 +257,15 @@ class SceneViewSet(OwnerWriteMixin, viewsets.ModelViewSet):
         serializer = self.get_serializer(scene, data={"panorama": request.data.get("panorama")}, partial=True)
         serializer.is_valid(raise_exception=True)
         self.perform_update(serializer)
+        record_event(
+            action="scene.panorama_uploaded",
+            actor=request.user,
+            target=scene,
+            organization=scene.tour.organization,
+            tour=scene.tour,
+            message=f"Uploaded panorama for {scene.title}",
+            request=request,
+        )
         return response.Response(self.get_serializer(scene).data)
 
 
@@ -170,8 +282,10 @@ class HotspotViewSet(OwnerWriteMixin, viewsets.ModelViewSet):
         qs = Hotspot.objects.select_related("scene", "scene__tour", "target_scene")
         user = self.request.user
         scene_id = self.request.query_params.get("scene")
+        visible_org_ids = visible_organization_ids_for(user) if user.is_authenticated else []
+        workspace_filter = Q(scene__tour__owner=user) | Q(scene__tour__organization_id__in=visible_org_ids) if user.is_authenticated else Q(pk__in=[])
         if user.is_authenticated:
-            qs = qs.filter(Q(scene__tour__status=Tour.Status.PUBLISHED, scene__tour__visibility=Tour.Visibility.PUBLIC) | Q(scene__tour__owner=user)).distinct()
+            qs = qs.filter(Q(scene__tour__status=Tour.Status.PUBLISHED, scene__tour__visibility=Tour.Visibility.PUBLIC) | workspace_filter).distinct()
         else:
             qs = qs.filter(scene__tour__status=Tour.Status.PUBLISHED, scene__tour__visibility=Tour.Visibility.PUBLIC)
         if scene_id:
@@ -180,6 +294,39 @@ class HotspotViewSet(OwnerWriteMixin, viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         scene = serializer.validated_data["scene"]
-        if scene.tour.owner_id != self.request.user.id:
-            self.permission_denied(self.request, "You can only add hotspots to your own tours.")
-        serializer.save()
+        if not user_can_edit_tour(self.request.user, scene.tour):
+            self.permission_denied(self.request, "You can only add hotspots to tours you can edit.")
+        hotspot = serializer.save()
+        record_event(
+            action="hotspot.created",
+            actor=self.request.user,
+            target=hotspot,
+            organization=scene.tour.organization,
+            tour=scene.tour,
+            message=f"Created hotspot {hotspot.label}",
+            request=self.request,
+        )
+
+    def perform_update(self, serializer):
+        hotspot = serializer.save()
+        record_event(
+            action="hotspot.updated",
+            actor=self.request.user,
+            target=hotspot,
+            organization=hotspot.scene.tour.organization,
+            tour=hotspot.scene.tour,
+            message=f"Updated hotspot {hotspot.label}",
+            request=self.request,
+        )
+
+    def perform_destroy(self, instance):
+        record_event(
+            action="hotspot.deleted",
+            actor=self.request.user,
+            target=instance,
+            organization=instance.scene.tour.organization,
+            tour=instance.scene.tour,
+            message=f"Deleted hotspot {instance.label}",
+            request=self.request,
+        )
+        instance.delete()

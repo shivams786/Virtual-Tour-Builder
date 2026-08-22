@@ -1,6 +1,6 @@
 # Backend
 
-The Django backend provides JWT authentication, PostgreSQL-backed tours, scene uploads, hotspot editing, publishing controls, and public discovery endpoints.
+The Django backend provides JWT authentication, organization workspaces, PostgreSQL-backed tours, scene uploads, hotspot editing, publishing controls, public discovery endpoints, audit logs, activity events, notifications, request ids, throttling, and `/api/v1/*` routes.
 
 ## Local commands
 

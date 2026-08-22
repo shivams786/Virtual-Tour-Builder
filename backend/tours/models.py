@@ -28,6 +28,7 @@ class Tour(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="tours")
+    organization = models.ForeignKey("organizations.Organization", on_delete=models.CASCADE, related_name="tours", blank=True, null=True)
     title = models.CharField(max_length=140)
     slug = models.SlugField(max_length=160, unique=True, blank=True)
     description = models.TextField(blank=True)
@@ -45,6 +46,7 @@ class Tour(models.Model):
     class Meta:
         indexes = [
             models.Index(fields=["status", "visibility"]),
+            models.Index(fields=["organization", "status", "-updated_at"]),
             models.Index(fields=["owner", "-updated_at"]),
             models.Index(fields=["category"]),
             models.Index(fields=["slug"]),

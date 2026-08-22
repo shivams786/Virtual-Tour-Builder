@@ -5,9 +5,11 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from .serializers import LoginSerializer, RegisterSerializer, UserSerializer
+from organizations.services import ensure_personal_organization
 
 
 def token_payload(user):
+    ensure_personal_organization(user)
     refresh = RefreshToken.for_user(user)
     return {
         "user": UserSerializer(user).data,

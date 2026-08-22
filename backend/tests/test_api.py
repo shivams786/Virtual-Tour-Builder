@@ -7,6 +7,9 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from accounts.models import User
+from operations.models import AuditLog, Notification
+from organizations.models import OrganizationMember
+from organizations.services import ensure_personal_organization
 from tours.models import Hotspot, Scene, Tour
 
 
@@ -120,3 +123,70 @@ class TourPermissionTests(APITestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("panorama", response.data)
+
+
+class OrganizationPlatformTests(APITestCase):
+    def auth(self, user):
+        response = self.client.post(reverse("auth-login"), {"email": user.email, "password": "StrongPass123!"}, format="json")
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {response.data['access']}")
+
+    def test_v1_registration_creates_personal_workspace(self):
+        response = self.client.post(
+            "/api/v1/auth/register/",
+            {"email": "new@example.com", "password": "StrongPass123!", "full_name": "New Creator"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(len(response.data["user"]["organizations"]), 1)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {response.data['access']}")
+
+        organizations = self.client.get("/api/v1/organizations/")
+        self.assertEqual(organizations.status_code, status.HTTP_200_OK)
+        self.assertEqual(organizations.data["count"], 1)
+
+    def test_editor_member_can_update_workspace_tour_and_records_audit(self):
+        owner = User.objects.create_user("owner-org@example.com", "StrongPass123!", full_name="Owner")
+        editor = User.objects.create_user("editor@example.com", "StrongPass123!", full_name="Editor")
+        organization = ensure_personal_organization(owner)
+        OrganizationMember.objects.create(organization=organization, user=editor, role=OrganizationMember.Role.EDITOR)
+        tour = Tour.objects.create(owner=owner, organization=organization, title="Shared Draft")
+
+        self.auth(editor)
+        response = self.client.patch(f"/api/v1/tours/{tour.id}/", {"title": "Edited by teammate"}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["can_edit"])
+        tour.refresh_from_db()
+        self.assertEqual(tour.title, "Edited by teammate")
+        self.assertTrue(AuditLog.objects.filter(actor=editor, action="tour.updated", tour=tour).exists())
+
+    def test_viewer_member_cannot_update_workspace_tour(self):
+        owner = User.objects.create_user("owner-viewer@example.com", "StrongPass123!", full_name="Owner")
+        viewer = User.objects.create_user("viewer@example.com", "StrongPass123!", full_name="Viewer")
+        organization = ensure_personal_organization(owner)
+        OrganizationMember.objects.create(organization=organization, user=viewer, role=OrganizationMember.Role.VIEWER)
+        tour = Tour.objects.create(owner=owner, organization=organization, title="Read-only Draft")
+
+        self.auth(viewer)
+        response = self.client.patch(f"/api/v1/tours/{tour.id}/", {"title": "Not allowed"}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        tour.refresh_from_db()
+        self.assertEqual(tour.title, "Read-only Draft")
+
+    def test_publish_by_teammate_notifies_owner(self):
+        owner = User.objects.create_user("owner-publish@example.com", "StrongPass123!", full_name="Owner")
+        editor = User.objects.create_user("publisher@example.com", "StrongPass123!", full_name="Publisher")
+        organization = ensure_personal_organization(owner)
+        OrganizationMember.objects.create(organization=organization, user=editor, role=OrganizationMember.Role.EDITOR)
+        tour = Tour.objects.create(owner=owner, organization=organization, title="Launch Tour")
+        scene = Scene.objects.create(tour=tour, title="Ready room")
+        scene.panorama.save("ready-room.jpg", panorama_file(), save=True)
+
+        self.auth(editor)
+        response = self.client.post(f"/api/v1/tours/{tour.id}/publish/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["status"], Tour.Status.PUBLISHED)
+        self.assertTrue(Notification.objects.filter(user=owner, title="Tour published", is_read=False).exists())

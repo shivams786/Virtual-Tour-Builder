@@ -1,6 +1,6 @@
 # Virtual Tour Builder
 
-Virtual Tour Builder is a full-stack 360-degree tour workspace. Creators can register, create draft tours, upload validated equirectangular panoramas, capture camera angles, add navigation or information hotspots, choose a map location, publish tours, and let visitors explore them without signing in.
+Virtual Tour Builder is a full-stack 360-degree tour workspace. Creators can register, work inside organizations, create draft tours, upload validated equirectangular panoramas, capture camera angles, add navigation or information hotspots, choose a map location, publish tours, and let visitors explore them without signing in.
 
 ## Stack
 
@@ -9,6 +9,11 @@ Virtual Tour Builder is a full-stack 360-degree tour workspace. Creators can reg
 - Database: PostgreSQL for local runtime, SQLite for isolated Django tests
 - Media: local Django media storage with JPEG/WebP validation
 - Maps: Google Maps JavaScript API through `VITE_GOOGLE_MAPS_API_KEY`
+- Platform: organizations, RBAC, audit logs, activity events, notifications, request ids, throttling, and versioned `/api/v1/*` routes
+
+## Engineering Docs
+
+Start with [`docs/README.md`](docs/README.md) for the system design package, including HLD, LLD, database design, API spec, security threat model, capacity planning, failure scenarios, tradeoffs, technical debt, and improvement log.
 
 ## Environment
 
@@ -70,20 +75,22 @@ npm test
 
 ## API Highlights
 
-- `POST /api/auth/register/`
-- `POST /api/auth/login/`
-- `POST /api/auth/refresh/`
-- `POST /api/auth/logout/`
-- `GET /api/auth/me/`
-- `GET|POST /api/tours/`
-- `POST /api/tours/{id}/publish/`
-- `POST /api/tours/{id}/reorder_scenes/`
-- `GET|POST /api/scenes/`
-- `POST /api/scenes/{id}/upload_panorama/`
-- `GET|POST /api/hotspots/`
-- `GET /api/schema/`
+- `POST /api/v1/auth/register/`
+- `POST /api/v1/auth/login/`
+- `GET|POST /api/v1/tours/`
+- `POST /api/v1/tours/{id}/publish/`
+- `POST /api/v1/tours/{id}/reorder_scenes/`
+- `GET|POST /api/v1/scenes/`
+- `POST /api/v1/scenes/{id}/upload_panorama/`
+- `GET|POST /api/v1/hotspots/`
+- `GET|POST /api/v1/organizations/`
+- `GET /api/v1/analytics/summary/`
+- `GET /api/v1/activity/`
+- `GET /api/v1/audit-logs/`
+- `GET /api/v1/notifications/`
+- `GET /api/v1/schema/`
 
-Draft tours are visible only to their owner. Published public tours can be opened by anonymous visitors. The backend ignores client-supplied owner IDs and rejects hotspots that link across tours.
+Legacy `/api/*` routes are still available for compatibility. Draft tours are visible to owners and workspace members. Owners, organization admins, and editors can write. Published public tours can be opened by anonymous visitors. The backend ignores client-supplied owner IDs and rejects hotspots that link across tours.
 
 ## Panorama Upload Rules
 

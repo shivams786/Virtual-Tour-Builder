@@ -6,6 +6,7 @@ from django.core.management.base import BaseCommand
 from PIL import Image, ImageDraw
 
 from tours.models import Hotspot, Scene, Tour
+from organizations.services import ensure_personal_organization
 
 
 def generated_panorama(name: str, base_color: tuple[int, int, int]) -> ContentFile:
@@ -37,11 +38,13 @@ class Command(BaseCommand):
         if not user.has_usable_password():
             user.set_password("ChangeMe123!")
             user.save(update_fields=["password"])
+        organization = ensure_personal_organization(user)
 
         tour, _ = Tour.objects.get_or_create(
             owner=user,
             title="Harbor Studio Walkthrough",
             defaults={
+                "organization": organization,
                 "description": "A compact sample tour with generated 2:1 panoramas for local development.",
                 "category": "Real Estate",
                 "formatted_address": "Pier 3, Brooklyn, NY",
@@ -49,6 +52,9 @@ class Command(BaseCommand):
                 "location_lng": "-73.997700",
             },
         )
+        if organization and tour.organization_id is None:
+            tour.organization = organization
+            tour.save(update_fields=["organization", "updated_at"])
 
         lobby, _ = Scene.objects.get_or_create(
             tour=tour,
